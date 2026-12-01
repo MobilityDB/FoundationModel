@@ -46,8 +46,16 @@ from model import TrajectoryMaskedAutoEncoder  # noqa: E402
 MAX_LEN = 256
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-ckpt = torch.load(THESIS / 'models' / 'checkpoints' / 'best.pt', map_location=DEVICE,
-                  weights_only=False)
+# CKPT selects another checkpoint: a path, or a file of the Hugging Face model repository of the
+# thesis (nhungoc1508/tfm), such as ablation_ffn_0706_best.pt, the main model of the paper, which
+# loads with the model code of commit 2490c45 (THESIS must then be a checkout of it). MODEL_TAG
+# suffixes the names of its reconstructions, so that they sit beside those of best.pt.
+CKPT = os.environ.get('CKPT', str(THESIS / 'models' / 'checkpoints' / 'best.pt'))
+MODEL_TAG = os.environ.get('MODEL_TAG', '')
+if not Path(CKPT).exists():
+    from huggingface_hub import hf_hub_download
+    CKPT = hf_hub_download('nhungoc1508/tfm', CKPT)
+ckpt = torch.load(CKPT, map_location=DEVICE, weights_only=False)
 cfg = ckpt['cfg'] if not isinstance(ckpt['cfg'], dict) else ModelConfig(**ckpt['cfg'])
 model = TrajectoryMaskedAutoEncoder(cfg).to(DEVICE)
 model.load_state_dict(ckpt['model'], strict=True)
@@ -94,8 +102,8 @@ with psycopg.connect() as conn:
     print(f'{len(seqs)} sequences')
     results = []
     embedded = conn.execute('SELECT EXISTS (SELECT 1 FROM PointEmbedding)').fetchone()[0]
-    models = [('crossdomain', False)] if embedded else []
-    models.append(('coordinates', True))
+    models = [('crossdomain' + MODEL_TAG, False)] if embedded else []
+    models.append(('coordinates' + MODEL_TAG, True))
     for name, group_masked in models:
         for b in range(0, len(seqs), 256):
             batch = seqs[b:b + 256]
@@ -113,9 +121,15 @@ with psycopg.connect() as conn:
                         results.append((name, task, gap, r.pointidx,
                                         lon0 + float(y[i, 1]) * bbox_half,
                                         lat0 + float(y[i, 0]) * bbox_half))
-    conn.execute('DROP TABLE IF EXISTS ReconstructedLonLat CASCADE')
-    conn.execute('CREATE TABLE ReconstructedLonLat(Model text, Task text, GapId bigint, '
-                 'PointIdx bigint, Lon float8, Lat float8)')
+    if MODEL_TAG:      # keep the reconstructions of the other checkpoints
+        conn.execute('CREATE TABLE IF NOT EXISTS ReconstructedLonLat(Model text, Task text, '
+                     'GapId bigint, PointIdx bigint, Lon float8, Lat float8)')
+        conn.execute('DELETE FROM ReconstructedLonLat WHERE Model = ANY(%s)',
+                     ([name for name, _ in models],))
+    else:
+        conn.execute('DROP TABLE IF EXISTS ReconstructedLonLat CASCADE')
+        conn.execute('CREATE TABLE ReconstructedLonLat(Model text, Task text, GapId bigint, '
+                     'PointIdx bigint, Lon float8, Lat float8)')
     with conn.cursor().copy('COPY ReconstructedLonLat FROM STDIN') as copy:
         for row in results:
             copy.write_row(row)
