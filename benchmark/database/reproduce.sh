@@ -25,6 +25,9 @@
 # which is checked out into $DATA/thesis-8fc3ca2; UniTraj is cloned from Yasoz/UniTraj into
 # $DATA/UniTraj at the commit of its released weights.
 #
+# MAIN=1 also runs the main model of the paper (ablation_ffn_0706_best.pt of the Hugging Face
+# repository nhungoc1508/tfm, standard feed-forward, semantics at the input, model code of commit
+# 2490c45) as 'coordinates-main' and, with CROSSDOMAIN=1, 'crossdomain-main'.
 # CROSSDOMAIN=1 also runs 'crossdomain', whose descriptions need the wave heights of the
 # Copernicus Marine Service (copernicusmarine login) and whose text encoder, EmbeddingGemma, is a
 # gated model of Hugging Face (accept its license, then hf auth login); without it, every
@@ -42,6 +45,7 @@ PYTHON=${PYTHON:-python3}
 CROSSDOMAIN=${CROSSDOMAIN:-0}
 UNITRAJ_COMMIT=8dbd123d3592e1f00e8461176d4489e4373739b8
 THESIS_COMMIT=8fc3ca2d49b957e1fff70ce7718b25b1342ad198
+MAIN_COMMIT=2490c45fadd76bc5d53922e434700003e0ad6973 MAIN_COMMIT_SHORT=2490c45
 export THESIS=$DATA/thesis-8fc3ca2 UNITRAJ=$DATA/UniTraj
 PSQL="psql -X -v ON_ERROR_STOP=1"
 mkdir -p "$DATA" "$RESULTS/log"
@@ -111,6 +115,14 @@ step 05_masks $PSQL -f 04_masks.sql
 
 # 6. the learned reconstructions
 step 06_model "$PYTHON" run_model.py
+if [ "${MAIN:-0}" = 1 ]; then   # the main model of the paper, beside the published checkpoint
+  MAIN_DIR=$DATA/thesis-$MAIN_COMMIT_SHORT
+  [ -d "$MAIN_DIR" ] || git clone -q --no-checkout "$THESIS" "$MAIN_DIR"
+  git -C "$MAIN_DIR" fetch -q https://github.com/MobilityDB/FoundationModel "$MAIN_COMMIT" 2> /dev/null || true
+  git -C "$MAIN_DIR" checkout -q "$MAIN_COMMIT"
+  step 06_model-main env THESIS="$MAIN_DIR" CKPT=ablation_ffn_0706_best.pt MODEL_TAG=-main \
+    "$PYTHON" run_model.py
+fi
 step 06_unitraj "$PYTHON" run_unitraj.py
 step 06_unitraj-sd env NORM=std MODEL_NAME=unitraj-sd "$PYTHON" run_unitraj.py
 step 06_unitraj-wt env NORM=worldtrace MODEL_NAME=unitraj-wt "$PYTHON" run_unitraj.py
