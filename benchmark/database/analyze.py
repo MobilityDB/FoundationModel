@@ -79,7 +79,7 @@ PAIRS += [(u, r) for u in ('unitraj', 'unitraj-sd', 'unitraj-wt')
 # the main model of the paper, run with CKPT=ablation_ffn_0706_best.pt MODEL_TAG=-main
 PAIRS += [('crossdomain-main', 'kinematic'), ('coordinates-main', 'kinematic'),
           ('crossdomain-main', 'coordinates-main'), ('crossdomain-main', 'crossdomain')]
-# the retrained main model of the revision, run with CKPT=<joint_sem_s1_best.pt> MODEL_TAG=-retrained
+# the main model retrained with the visible-only normalization, run by RETRAINED=1 of reproduce.sh
 PAIRS += [('coordinates-retrained', 'kinematic'), ('coordinates-retrained', 'coordinates-main'),
           ('coordinates-retrained', 'coordinates')]
 res['paired'] = {}

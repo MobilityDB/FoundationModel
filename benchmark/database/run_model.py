@@ -26,6 +26,7 @@ When PointEmbedding is empty, since embed.py has not been run, only 'coordinates
 
     THESIS=<checkout of MobilityDB/FoundationModel at 8fc3ca2> python run_model.py
 """
+import dataclasses
 import math
 import os
 import sys
@@ -49,14 +50,20 @@ DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 # CKPT selects another checkpoint: a path, or a file of the Hugging Face model repository of the
 # thesis (nhungoc1508/tfm), such as ablation_ffn_0706_best.pt, the main model of the paper, which
 # loads with the model code of commit 2490c45 (THESIS must then be a checkout of it). MODEL_TAG
-# suffixes the names of its reconstructions, so that they sit beside those of best.pt.
+# suffixes the names of its reconstructions, so that they sit beside those of best.pt. A
+# configuration stored as a dictionary is read for the fields of ModelConfig only: a checkpoint
+# trained with later code, such as the retrained main model (RETRAINED=1 of reproduce.sh), also
+# records training controls that the model does not read.
 CKPT = os.environ.get('CKPT', str(THESIS / 'models' / 'checkpoints' / 'best.pt'))
 MODEL_TAG = os.environ.get('MODEL_TAG', '')
 if not Path(CKPT).exists():
     from huggingface_hub import hf_hub_download
     CKPT = hf_hub_download('nhungoc1508/tfm', CKPT)
 ckpt = torch.load(CKPT, map_location=DEVICE, weights_only=False)
-cfg = ckpt['cfg'] if not isinstance(ckpt['cfg'], dict) else ModelConfig(**ckpt['cfg'])
+cfg = ckpt['cfg']
+if isinstance(cfg, dict):
+    known = {f.name for f in dataclasses.fields(ModelConfig)}
+    cfg = ModelConfig(**{k: v for k, v in cfg.items() if k in known})
 model = TrajectoryMaskedAutoEncoder(cfg).to(DEVICE)
 model.load_state_dict(ckpt['model'], strict=True)
 model.eval()
