@@ -28,6 +28,9 @@
 # MAIN=1 also runs the main model of the paper (ablation_ffn_0706_best.pt of the Hugging Face
 # repository nhungoc1508/tfm, standard feed-forward, semantics at the input, model code of commit
 # 2490c45) as 'coordinates-main' and, with CROSSDOMAIN=1, 'crossdomain-main'.
+# RETRAINED=1 also runs the main model retrained with the offsets normalized from the visible
+# positions (main_retrained.pt of the release retrained-main-model of this repository, model code
+# of commit 2490c45) as 'coordinates-retrained'.
 # CROSSDOMAIN=1 also runs 'crossdomain', whose descriptions need the wave heights of the
 # Copernicus Marine Service (copernicusmarine login) and whose text encoder, EmbeddingGemma, is a
 # gated model of Hugging Face (accept its license, then hf auth login); without it, every
@@ -46,6 +49,8 @@ CROSSDOMAIN=${CROSSDOMAIN:-0}
 UNITRAJ_COMMIT=8dbd123d3592e1f00e8461176d4489e4373739b8
 THESIS_COMMIT=8fc3ca2d49b957e1fff70ce7718b25b1342ad198
 MAIN_COMMIT=2490c45fadd76bc5d53922e434700003e0ad6973 MAIN_COMMIT_SHORT=2490c45
+RETRAINED_URL=https://github.com/MobilityDB/FoundationModel/releases/download/retrained-main-model/main_retrained.pt
+RETRAINED_SHA256=471a13b8bfc31481df9dec92b233c53a752a27e0085eebf9495e9541ddbb4c9e
 export THESIS=$DATA/thesis-8fc3ca2 UNITRAJ=$DATA/UniTraj
 PSQL="psql -X -v ON_ERROR_STOP=1"
 mkdir -p "$DATA" "$RESULTS/log"
@@ -115,12 +120,23 @@ step 05_masks $PSQL -f 04_masks.sql
 
 # 6. the learned reconstructions
 step 06_model "$PYTHON" run_model.py
-if [ "${MAIN:-0}" = 1 ]; then   # the main model of the paper, beside the published checkpoint
+if [ "${MAIN:-0}" = 1 ] || [ "${RETRAINED:-0}" = 1 ]; then   # the model code of the main model
   MAIN_DIR=$DATA/thesis-$MAIN_COMMIT_SHORT
   [ -d "$MAIN_DIR" ] || git clone -q --no-checkout "$THESIS" "$MAIN_DIR"
   git -C "$MAIN_DIR" fetch -q https://github.com/MobilityDB/FoundationModel "$MAIN_COMMIT" 2> /dev/null || true
   git -C "$MAIN_DIR" checkout -q "$MAIN_COMMIT"
+fi
+if [ "${MAIN:-0}" = 1 ]; then   # the main model of the paper, beside the published checkpoint
   step 06_model-main env THESIS="$MAIN_DIR" CKPT=ablation_ffn_0706_best.pt MODEL_TAG=-main \
+    "$PYTHON" run_model.py
+fi
+if [ "${RETRAINED:-0}" = 1 ]; then   # the main model retrained with the visible-only normalization
+  RETRAINED_CKPT=$DATA/main_retrained.pt
+  if [ ! -f "$RETRAINED_CKPT" ]; then
+    curl -fL --retry 3 -o "$RETRAINED_CKPT.part" "$RETRAINED_URL" && mv "$RETRAINED_CKPT.part" "$RETRAINED_CKPT"
+  fi
+  echo "$RETRAINED_SHA256  $RETRAINED_CKPT" | sha256sum -c --quiet
+  step 06_model-retrained env THESIS="$MAIN_DIR" CKPT="$RETRAINED_CKPT" MODEL_TAG=-retrained \
     "$PYTHON" run_model.py
 fi
 step 06_unitraj "$PYTHON" run_unitraj.py
