@@ -35,10 +35,17 @@ together with the reference layers listed in `fetch_data.sh` and `fetch_context.
 - Python 3.10 or later with the packages of `requirements.txt`, given by `PYTHON` (default
   `python3`); a GPU makes the models faster but is not needed.
 
-The published checkpoint `models/checkpoints/best.pt` loads only with the model code of commit
-`8fc3ca2` of this repository, which the command checks out into `data/thesis-8fc3ca2`; UniTraj is
-cloned from <https://github.com/Yasoz/UniTraj> into `data/UniTraj` at the commit of its released
-weights.
+The model is the main model of the paper, the standard feed-forward model with the semantics fused
+at the input, retrained with the offsets normalized from the visible positions: `main_retrained.pt`
+of the release `retrained-main-model` of this repository, which the command downloads and checks
+by its SHA-256 and which loads with the model code of commit `2490c45`, checked out into
+`data/thesis-2490c45`. The text encoder of `embed.py` is that of commit `8fc3ca2`, checked out into
+`data/thesis-8fc3ca2`; UniTraj is cloned from <https://github.com/Yasoz/UniTraj> into
+`data/UniTraj` at the commit of its released weights. `MAIN=1` also runs the main model as
+submitted (`ablation_ffn_0706_best.pt` of the Hugging Face repository `nhungoc1508/tfm`) as
+`coordinates-main` and `crossdomain-main`, and `MOE=1` the published checkpoint
+`models/checkpoints/best.pt`, the mixture-of-experts model of commit `8fc3ca2`, as
+`coordinates-moe` and `crossdomain-moe`.
 
 ## The model with its descriptions
 
