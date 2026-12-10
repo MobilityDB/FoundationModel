@@ -76,12 +76,11 @@ def boot_mean_ci(d):
 PAIRS = [('crossdomain', 'kinematic'), ('crossdomain', 'coordinates'), ('coordinates', 'kinematic')]
 PAIRS += [(u, r) for u in ('unitraj', 'unitraj-sd', 'unitraj-wt')
           for r in ('kinematic', 'crossdomain', 'coordinates')]
-# the main model of the paper, run with CKPT=ablation_ffn_0706_best.pt MODEL_TAG=-main
+# the main model as submitted (MAIN=1 of reproduce.sh) and the published checkpoint (MOE=1)
 PAIRS += [('crossdomain-main', 'kinematic'), ('coordinates-main', 'kinematic'),
-          ('crossdomain-main', 'coordinates-main'), ('crossdomain-main', 'crossdomain')]
-# the main model retrained with the visible-only normalization, run by RETRAINED=1 of reproduce.sh
-PAIRS += [('coordinates-retrained', 'kinematic'), ('coordinates-retrained', 'coordinates-main'),
-          ('coordinates-retrained', 'coordinates')]
+          ('crossdomain', 'crossdomain-main'), ('coordinates', 'coordinates-main')]
+PAIRS += [('crossdomain-moe', 'kinematic'), ('coordinates-moe', 'kinematic'),
+          ('crossdomain', 'crossdomain-moe'), ('coordinates', 'coordinates-moe')]
 res['paired'] = {}
 print('Window-paired differences in meters, first minus second: mean [95% CI], share of windows '
       'in which the first is better')

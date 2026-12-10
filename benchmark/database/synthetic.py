@@ -19,14 +19,14 @@ Their central K minutes are hidden and reconstructed by the reconstructions of t
                hidden block: the cubic Hermite curve with the speed and the course reported at a and b
                when both speeds are of 3 knots or more, the segment from a to b otherwise;
   unitraj      UniTraj with the three normalizations of run_unitraj.py (unitraj, unitraj-sd, unitraj-wt).
-The channels of the model are those of run_model.py. Their haversine errors to the sampled truth are
+The model is the checkpoint CKPT of run_model.py, with its channels. Their haversine errors to the sampled truth are
 averaged per stretch; the medians and means over the stretches, and the share of the stretches in which
 one reconstruction has the smaller error than another, are printed and written to
 RESULTS/synthetic.json (RESULTS defaults to results/ beside this file).
 
-    THESIS=<checkout of this repository at 8fc3ca2> UNITRAJ=<checkout of Yasoz/UniTraj> python synthetic.py
+    THESIS=<checkout at 2490c45> CKPT=<main_retrained.pt> UNITRAJ=<checkout of Yasoz/UniTraj> python synthetic.py
 """
-import json, math, os, sys, statistics as st
+import dataclasses, json, math, os, sys, statistics as st
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -97,8 +97,12 @@ from data import _pad  # noqa: E402
 from model import TrajectoryMaskedAutoEncoder  # noqa: E402
 
 MAX_LEN, DEV = 256, torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-ckpt = torch.load(THESIS / 'models' / 'checkpoints' / 'best.pt', map_location=DEV, weights_only=False)
-cfg = ckpt['cfg'] if not isinstance(ckpt['cfg'], dict) else ModelConfig(**ckpt['cfg'])
+# the checkpoint of run_model.py, read as `#cfg` of run_model.py reads its configuration
+ckpt = torch.load(os.environ['CKPT'], map_location=DEV, weights_only=False)
+cfg = ckpt['cfg']
+if isinstance(cfg, dict):
+    known = {f.name for f in dataclasses.fields(ModelConfig)}
+    cfg = ModelConfig(**{k: v for k, v in cfg.items() if k in known})
 model = TrajectoryMaskedAutoEncoder(cfg).to(DEV)
 model.load_state_dict(ckpt['model'], strict=True)
 model.eval()

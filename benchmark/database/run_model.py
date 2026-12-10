@@ -1,13 +1,13 @@
-"""Run the pretrained model on the sequences of the view ModelInput and write its
+"""Run a checkpoint of the model on the sequences of the view ModelInput and write its
 reconstructions into ReconstructedLonLat(Model, Task, GapId, PointIdx, Lon, Lat).
 
 The model is the class TrajectoryMaskedAutoEncoder of the thesis (models/model.py), loaded from the
-checkpoint the thesis publishes (models/checkpoints/best.pt) as load_model of
-models/checkpoints/utils.py loads it, but strictly, so that every weight of the model comes from the
-checkpoint. The checkpoint is the mixture-of-experts model with the semantic cross-attention of
-commit 8fc3ca2 of the thesis repository, the commit that adds it; the model code of later commits
-fuses the semantics at the input, with weights the checkpoint does not hold, so THESIS is a
-checkout of commit 8fc3ca2. Each sequence is turned into the channels of the model as
+checkpoint CKPT as load_model of models/checkpoints/utils.py loads it, but strictly, so that every
+weight of the model comes from the checkpoint, with the model code of THESIS, a checkout of this
+repository at the commit the checkpoint loads with. reproduce.sh runs the main model of the paper,
+the standard feed-forward model with the semantics fused at the input, retrained with the offsets
+normalized from the visible positions (main_retrained.pt of the release retrained-main-model,
+model code of commit 2490c45). Each sequence is turned into the channels of the model as
 the data pipeline of the thesis does (normalize_trajectory of models/resampling.py and
 _kinematics_raw of models/data.py), padded by _pad of models/data.py to the maximum length of 256,
 with one difference: the origin and the scale of the spatial offsets are computed from the
@@ -24,7 +24,7 @@ The domain is maritime (1). Two models are run: 'crossdomain' uses every channel
 learned tokens [KIN_UNK] and [NO_SEM], so that it reconstructs from positions and times only.
 When PointEmbedding is empty, since embed.py has not been run, only 'coordinates' is run.
 
-    THESIS=<checkout of MobilityDB/FoundationModel at 8fc3ca2> python run_model.py
+    THESIS=<checkout at 2490c45> CKPT=<main_retrained.pt> python run_model.py
 """
 import dataclasses
 import math
@@ -47,14 +47,13 @@ from model import TrajectoryMaskedAutoEncoder  # noqa: E402
 MAX_LEN = 256
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-# CKPT selects another checkpoint: a path, or a file of the Hugging Face model repository of the
-# thesis (nhungoc1508/tfm), such as ablation_ffn_0706_best.pt, the main model of the paper, which
-# loads with the model code of commit 2490c45 (THESIS must then be a checkout of it). MODEL_TAG
-# suffixes the names of its reconstructions, so that they sit beside those of best.pt. A
-# configuration stored as a dictionary is read for the fields of ModelConfig only: a checkpoint
-# trained with later code, such as the retrained main model (RETRAINED=1 of reproduce.sh), also
-# records training controls that the model does not read.
-CKPT = os.environ.get('CKPT', str(THESIS / 'models' / 'checkpoints' / 'best.pt'))
+# CKPT is a path, or a file of the Hugging Face model repository of the thesis (nhungoc1508/tfm),
+# such as ablation_ffn_0706_best.pt, the main model as submitted (model code of commit 2490c45).
+# MODEL_TAG suffixes the names of its reconstructions, so that they sit beside those of the main
+# model. A configuration stored as a dictionary is read for the fields of ModelConfig only: a
+# checkpoint trained with later code, such as the main model, also records training controls that
+# the model does not read.
+CKPT = os.environ['CKPT']
 MODEL_TAG = os.environ.get('MODEL_TAG', '')
 if not Path(CKPT).exists():
     from huggingface_hub import hf_hub_download

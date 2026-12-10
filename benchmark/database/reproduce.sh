@@ -12,7 +12,7 @@
 #   3  01_sequences.sql     Gaps and TripPoints, the windows of the gaps sampled every minute
 #   4  load_context.sh, 02_kinematics.sql (or 02_context.sql, 03_descriptions.sql, embed.py)
 #   5  04_masks.sql         EvalMasks and the view ModelInput, fixed before any model runs
-#   6  run_model.py         'coordinates' (and 'crossdomain'), the published checkpoint
+#   6  run_model.py         'coordinates' (and 'crossdomain'), the main model
 #      run_unitraj.py       'unitraj', 'unitraj-sd', 'unitraj-wt', UniTraj zero-shot
 #   7  05_evaluate.sql, kinematic.sql   Reconstructed, Errors, and the reference 'kinematic'
 #   8  winspeed.sql, analyze.py         Tables db-errors and db-unitraj, and the values of
@@ -21,16 +21,19 @@
 #   9  synthetic.py         Table synthetic, in RESULTS/synthetic.{txt,json}; with CROSSDOMAIN=1,
 #                           02_context.sql, 03_descriptions.sql, and embed.py on its stretches
 #  10  06_exact.sql         the bounds on area entry, in RESULTS/exact.txt (CROSSDOMAIN=1)
-# The published checkpoint loads only with the model code of commit 8fc3ca2 of this repository,
-# which is checked out into $DATA/thesis-8fc3ca2; UniTraj is cloned from Yasoz/UniTraj into
-# $DATA/UniTraj at the commit of its released weights.
+# The main model is the standard feed-forward model with the semantics fused at the input,
+# retrained with the offsets normalized from the visible positions (main_retrained.pt of the
+# release retrained-main-model of this repository); it loads with the model code of commit 2490c45,
+# checked out into $DATA/thesis-2490c45. The text encoder of embed.py is that of commit 8fc3ca2,
+# checked out into $DATA/thesis-8fc3ca2; UniTraj is cloned from Yasoz/UniTraj into $DATA/UniTraj
+# at the commit of its released weights.
 #
-# MAIN=1 also runs the main model of the paper (ablation_ffn_0706_best.pt of the Hugging Face
-# repository nhungoc1508/tfm, standard feed-forward, semantics at the input, model code of commit
-# 2490c45) as 'coordinates-main' and, with CROSSDOMAIN=1, 'crossdomain-main'.
-# RETRAINED=1 also runs the main model retrained with the offsets normalized from the visible
-# positions (main_retrained.pt of the release retrained-main-model of this repository, model code
-# of commit 2490c45) as 'coordinates-retrained'.
+# MAIN=1 also runs the main model as submitted (ablation_ffn_0706_best.pt of the Hugging Face
+# repository nhungoc1508/tfm, model code of commit 2490c45) as 'coordinates-main' and, with
+# CROSSDOMAIN=1, 'crossdomain-main'.
+# MOE=1 also runs the published checkpoint (models/checkpoints/best.pt of commit 8fc3ca2, the
+# mixture-of-experts model with the semantics fused by cross-attention) as 'coordinates-moe' and,
+# with CROSSDOMAIN=1, 'crossdomain-moe'.
 # CROSSDOMAIN=1 also runs 'crossdomain', whose descriptions need the wave heights of the
 # Copernicus Marine Service (copernicusmarine login) and whose text encoder, EmbeddingGemma, is a
 # gated model of Hugging Face (accept its license, then hf auth login); without it, every
@@ -74,6 +77,15 @@ fi
 git -C "$THESIS" checkout -q "$THESIS_COMMIT"
 [ -d "$UNITRAJ" ] || git clone -q https://github.com/Yasoz/UniTraj "$UNITRAJ"
 git -C "$UNITRAJ" checkout -q "$UNITRAJ_COMMIT"
+MAIN_DIR=$DATA/thesis-$MAIN_COMMIT_SHORT   # the model code of the main model
+[ -d "$MAIN_DIR" ] || git clone -q --no-checkout "$THESIS" "$MAIN_DIR"
+git -C "$MAIN_DIR" fetch -q https://github.com/MobilityDB/FoundationModel "$MAIN_COMMIT" 2> /dev/null || true
+git -C "$MAIN_DIR" checkout -q "$MAIN_COMMIT"
+MODEL_CKPT=$DATA/main_retrained.pt
+if [ ! -f "$MODEL_CKPT" ]; then
+  curl -fL --retry 3 -o "$MODEL_CKPT.part" "$RETRAINED_URL" && mv "$MODEL_CKPT.part" "$MODEL_CKPT"
+fi
+echo "$RETRAINED_SHA256  $MODEL_CKPT" | sha256sum -c --quiet
 
 # 2. the AIS database of the day
 psql -X -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'" | grep -q 1 \
@@ -119,25 +131,13 @@ step 04_context context
 step 05_masks $PSQL -f 04_masks.sql
 
 # 6. the learned reconstructions
-step 06_model "$PYTHON" run_model.py
-if [ "${MAIN:-0}" = 1 ] || [ "${RETRAINED:-0}" = 1 ]; then   # the model code of the main model
-  MAIN_DIR=$DATA/thesis-$MAIN_COMMIT_SHORT
-  [ -d "$MAIN_DIR" ] || git clone -q --no-checkout "$THESIS" "$MAIN_DIR"
-  git -C "$MAIN_DIR" fetch -q https://github.com/MobilityDB/FoundationModel "$MAIN_COMMIT" 2> /dev/null || true
-  git -C "$MAIN_DIR" checkout -q "$MAIN_COMMIT"
-fi
-if [ "${MAIN:-0}" = 1 ]; then   # the main model of the paper, beside the published checkpoint
+step 06_model env THESIS="$MAIN_DIR" CKPT="$MODEL_CKPT" "$PYTHON" run_model.py
+if [ "${MAIN:-0}" = 1 ]; then   # the main model as submitted
   step 06_model-main env THESIS="$MAIN_DIR" CKPT=ablation_ffn_0706_best.pt MODEL_TAG=-main \
     "$PYTHON" run_model.py
 fi
-if [ "${RETRAINED:-0}" = 1 ]; then   # the main model retrained with the visible-only normalization
-  RETRAINED_CKPT=$DATA/main_retrained.pt
-  if [ ! -f "$RETRAINED_CKPT" ]; then
-    curl -fL --retry 3 -o "$RETRAINED_CKPT.part" "$RETRAINED_URL" && mv "$RETRAINED_CKPT.part" "$RETRAINED_CKPT"
-  fi
-  echo "$RETRAINED_SHA256  $RETRAINED_CKPT" | sha256sum -c --quiet
-  step 06_model-retrained env THESIS="$MAIN_DIR" CKPT="$RETRAINED_CKPT" MODEL_TAG=-retrained \
-    "$PYTHON" run_model.py
+if [ "${MOE:-0}" = 1 ]; then   # the published checkpoint
+  step 06_model-moe env CKPT="$THESIS/models/checkpoints/best.pt" MODEL_TAG=-moe "$PYTHON" run_model.py
 fi
 step 06_unitraj "$PYTHON" run_unitraj.py
 step 06_unitraj-sd env NORM=std MODEL_NAME=unitraj-sd "$PYTHON" run_unitraj.py
@@ -163,7 +163,7 @@ synth_points() {
   fi
 }
 step 09_synthpoints synth_points
-step 09_synthetic "$PYTHON" synthetic.py
+step 09_synthetic env THESIS="$MAIN_DIR" CKPT="$MODEL_CKPT" "$PYTHON" synthetic.py
 cp "$RESULTS/log/09_synthetic.log" "$RESULTS/synthetic.txt"
 
 # 10. bounds on area entry
